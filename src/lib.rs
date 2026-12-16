@@ -1,7 +1,7 @@
 //! 对 CPR 已选定的账号做滑动窗口准入和有界排队
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{BTreeSet, HashMap, VecDeque},
     num::NonZeroU32,
     sync::{Arc, Mutex, MutexGuard},
     time::Duration,
@@ -47,6 +47,57 @@ impl Limits {
     }
 }
 
+/// 显式区分全部账号与指定范围，空选不能退回全部账号
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "mode", rename_all = "camelCase", deny_unknown_fields)]
+pub enum AccountScope {
+    All {},
+    Selected {
+        #[serde(rename = "accountIds")]
+        account_ids: BTreeSet<String>,
+    },
+}
+
+impl AccountScope {
+    /// 只按宿主传入的稳定账号 ID 判断是否限流
+    pub fn includes(&self, id: &str) -> bool {
+        match self {
+            Self::All {} => true,
+            Self::Selected { account_ids } => account_ids.contains(id),
+        }
+    }
+
+    /// 目录中的账号可能被移除，已保存的范围仍按原 ID 生效
+    pub fn valid(&self) -> bool {
+        match self {
+            Self::All {} => true,
+            Self::Selected { account_ids } => {
+                !account_ids.is_empty()
+                    && account_ids.iter().all(|id| {
+                        id.starts_with("acct_") && id.len() <= 128 && !id.contains(char::is_control)
+                    })
+            }
+        }
+    }
+}
+
+/// 版本为空时只允许创建第一份范围配置
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Selection {
+    pub version: Option<u64>,
+    pub scope: AccountScope,
+}
+
+impl Default for Selection {
+    fn default() -> Self {
+        Self {
+            version: None,
+            scope: AccountScope::All {},
+        }
+    }
+}
+
 /// 插件进程启动以来的累计次数，仅统计经过本实例的尝试
 #[derive(Clone, Copy, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,6 +107,7 @@ pub struct Totals {
     pub timed_out: u64,
     pub queue_full: u64,
     pub cancelled: u64,
+    pub released: u64,
     pub admitted_after_wait: u64,
     pub wait_ms: u64,
 }
@@ -73,6 +125,7 @@ pub struct Usage {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
+    pub selection: Selection,
     pub limits: Limits,
     pub totals: Totals,
     pub accounts: HashMap<String, Usage>,
@@ -117,6 +170,7 @@ impl Account {
 }
 
 struct State {
+    selection: Selection,
     accounts: HashMap<String, Account>,
     last_cleanup: Instant,
     waiting: usize,
@@ -135,6 +189,7 @@ impl Limiter {
         Self {
             limits,
             state: Mutex::new(State {
+                selection: Selection::default(),
                 accounts: HashMap::new(),
                 last_cleanup: Instant::now(),
                 waiting: 0,
@@ -149,6 +204,26 @@ impl Limiter {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    /// 仅在宿主读取或提交成功后切换范围，保留原有的计数以防反复切换重置窗口
+    pub fn apply_selection(&self, selection: Selection) {
+        let mut state = self.state();
+        let mut released = Vec::new();
+        if let AccountScope::Selected { .. } = selection.scope {
+            for (id, account) in &mut state.accounts {
+                if !account.queue.is_empty() && !selection.scope.includes(id) {
+                    released.extend(account.queue.drain(..));
+                }
+            }
+        }
+        state.waiting -= released.len();
+        state.totals.released += released.len() as u64;
+        state.selection = selection;
+        drop(state);
+        for signal in released {
+            signal.notify_one();
+        }
+    }
+
     /// 只有放行才计入 RPM，等待中取消会立即释放位置
     ///
     /// # Errors
@@ -161,18 +236,24 @@ impl Limiter {
         loop {
             let until = {
                 let mut state = self.state();
+                // 移出范围时原队位已被摘除，即使账号随即被重新选中，旧等待者也必须放行
+                let Some(account) = state.accounts.get_mut(id) else {
+                    return Ok(());
+                };
+                let Some(index) = account
+                    .queue
+                    .iter()
+                    .position(|item| Arc::ptr_eq(item, &ticket.signal))
+                else {
+                    return Ok(());
+                };
                 let now = Instant::now();
                 if now >= ticket.deadline {
                     ticket.settled = true;
                     state.totals.timed_out += 1;
                     return Err(Rejection::Timeout);
                 }
-                if let Some(account) = state.accounts.get_mut(id)
-                    && account
-                        .queue
-                        .front()
-                        .is_some_and(|first| Arc::ptr_eq(first, &ticket.signal))
-                {
+                if index == 0 {
                     if account.try_start(now, self.limits.rpm) {
                         state.totals.admitted += 1;
                         state.totals.admitted_after_wait += 1;
@@ -198,6 +279,9 @@ impl Limiter {
 
     fn enter<'a>(&'a self, id: &'a str) -> Result<Option<Ticket<'a>>, Rejection> {
         let mut state = self.state();
+        if !state.selection.scope.includes(id) {
+            return Ok(None);
+        }
         let now = Instant::now();
         if now.duration_since(state.last_cleanup) >= WINDOW {
             state.accounts.retain(|_, item| {
@@ -238,10 +322,18 @@ impl Limiter {
         let mut state = self.state();
         let now = Instant::now();
         let mut accounts = HashMap::new();
-        state.accounts.retain(|id, account| {
+        let State {
+            accounts: windows,
+            selection,
+            ..
+        } = &mut *state;
+        windows.retain(|id, account| {
             account.prune(now);
             if account.starts.is_empty() && account.queue.is_empty() {
                 return false;
+            }
+            if !selection.scope.includes(id) {
+                return true;
             }
             accounts.insert(
                 id.clone(),
@@ -256,6 +348,7 @@ impl Limiter {
             true
         });
         Snapshot {
+            selection: state.selection.clone(),
             limits: self.limits,
             totals: state.totals,
             accounts,

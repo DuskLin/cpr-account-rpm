@@ -3,8 +3,8 @@
   "publisher": "local",
   "name": "account-rpm",
   "displayName": "账号 RPM 限流",
-  "description": "对 CPR 选定的上游账号独立限速，满额时按到达顺序等待，实时查看用量和队列",
-  "version": "0.2.1",
+  "description": "对全部或指定的上游账号独立限速，满额时按到达顺序等待，实时查看用量和队列",
+  "version": "0.3.0",
   "license": "Apache-2.0",
   "engines": { "codex-proxy-rs": ">=3.65.0, <=3.66.0-rc.3" },
   "main": "bin/account-rpm",
@@ -24,6 +24,39 @@
     "web/app.js": "text/javascript",
     "web/app.css": "text/css"
   },
+  "state": [
+    {
+      "namespace": "scope",
+      "schemaVersion": 1,
+      "maximumRecords": 1,
+      "maximumBytes": 262144,
+      "maximumValueBytes": 262144,
+      "schema": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["mode"],
+            "properties": { "mode": { "const": "all" } }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["mode", "accountIds"],
+            "properties": {
+              "mode": { "const": "selected" },
+              "accountIds": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": { "type": "string", "pattern": "^acct_", "maxLength": 128 }
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
   "configurationSchema": {
     "type": "object",
     "additionalProperties": false,

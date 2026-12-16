@@ -7,9 +7,9 @@ export interface Row extends Usage {
   id: string
   name: string
   provider: string
-  enabled?: boolean
+  limited: boolean
   percent: number
-  status: 'disabled' | 'waiting' | 'full' | 'active' | 'idle'
+  status: 'excluded' | 'disabled' | 'waiting' | 'full' | 'active' | 'idle'
 }
 
 const empty: Usage = { used: 0, waiting: 0, nextReleaseMs: null }
@@ -32,6 +32,10 @@ export function useMonitor() {
     const current = snapshot.value
     if (!current)
       return []
+    const scope = current.selection.scope
+    const selected = scope.mode === 'selected'
+      ? new Set(scope.accountIds)
+      : null
     const items = new Map(catalog.value?.map(item => [item.id, item]))
     const ids = new Set([
       ...items.keys(),
@@ -41,18 +45,21 @@ export function useMonitor() {
       const item = items.get(id)
       const usage = current.accounts[id] ?? empty
       const { used, waiting } = usage
-      const status = item?.enabled === false
-        ? 'disabled'
-        : waiting
-          ? 'waiting'
-          : used >= current.limits.rpm
-            ? 'full'
-            : used ? 'active' : 'idle'
+      const limited = !selected || selected.has(id)
+      const status = !limited
+        ? 'excluded'
+        : item?.enabled === false
+          ? 'disabled'
+          : waiting
+            ? 'waiting'
+            : used >= current.limits.rpm
+              ? 'full'
+              : used ? 'active' : 'idle'
       return {
         id,
         name: item?.name || id,
         provider: item?.provider ?? '',
-        enabled: item?.enabled,
+        limited,
         ...usage,
         status,
         percent: used * 100 / current.limits.rpm,
@@ -65,14 +72,17 @@ export function useMonitor() {
   let catalogPending: Promise<void> | undefined
   let catalogAt = 0
 
+  function acceptSnapshot(value: Snapshot) {
+    // 保存前发起的轮询可能晚于保存结果返回
+    if (!mounted || (value.selection.version ?? 0) < (snapshot.value?.selection.version ?? 0))
+      return
+    snapshot.value = value
+    failed.value = false
+    updated.value = clock.format(new Date())
+  }
+
   function updateUsage() {
-    usagePending ??= fetchUsage().then((value) => {
-      if (!mounted)
-        return
-      snapshot.value = value
-      failed.value = false
-      updated.value = clock.format(new Date())
-    }).catch(() => {
+    usagePending ??= fetchUsage().then(acceptSnapshot).catch(() => {
       if (mounted)
         failed.value = true
     }).finally(() => { usagePending = undefined })
@@ -130,6 +140,7 @@ export function useMonitor() {
   })
   return {
     snapshot,
+    acceptSnapshot,
     rows,
     auto,
     refreshing,

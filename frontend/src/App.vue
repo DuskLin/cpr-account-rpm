@@ -3,10 +3,11 @@ import { ZAlert, ZButton, ZConfigProvider, ZEmpty, ZSwitch } from '@codex-proxy/
 import { zhHans } from '@codex-proxy/ui/locale'
 import { RefreshCw } from '@lucide/vue'
 import AccountList from './components/AccountList.vue'
+import AccountScope from './components/AccountScope.vue'
 import Overview from './components/Overview.vue'
 import { useMonitor } from './composables/useMonitor'
 
-const { snapshot, rows, auto, refreshing, refresh, failed, catalogFailed, updated, catalog } = useMonitor()
+const { snapshot, acceptSnapshot, rows, auto, refreshing, refresh, failed, catalogFailed, updated, catalog } = useMonitor()
 </script>
 
 <template>
@@ -39,6 +40,7 @@ const { snapshot, rows, auto, refreshing, refresh, failed, catalogFailed, update
         账号目录更新失败，未识别的账号以 ID 显示
       </ZAlert>
       <template v-if="snapshot">
+        <AccountScope :selection="snapshot.selection" :catalog="catalog" :rows="rows" :catalog-failed="catalogFailed" @saved="acceptSnapshot" @refresh="refresh" />
         <Overview :snapshot="snapshot" :rows="rows" :catalog-ready="!!catalog" />
         <AccountList :rows="rows" :limits="snapshot.limits" :loading="!catalog && !catalogFailed" />
       </template>

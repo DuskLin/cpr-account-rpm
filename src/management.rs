@@ -1,8 +1,9 @@
-//! 通过管理桥分别提供账号目录和实时计数，轮询计数不查询宿主
+//! 通过管理桥提供账号目录、限流范围和实时用量
 
 use std::sync::Arc;
 
-use account_rpm::Limiter;
+use crate::scope::Runtime;
+use account_rpm::{AccountScope, Selection};
 use gateway_plugin_sdk::{
     ErrorCode, PluginFault,
     call::{
@@ -20,15 +21,23 @@ const JSON: &str = "application/json";
 
 pub(super) fn registration() -> ManagementRegistration {
     ManagementRegistration {
-        routes: ["api/accounts", "api/usage"]
-            .into_iter()
-            .map(|path| ManagementRoute {
-                method: "GET".into(),
-                path: path.into(),
-                request_content_types: vec![],
-                response_content_types: vec![JSON.into()],
-            })
-            .collect(),
+        routes: [
+            ("GET", "api/accounts"),
+            ("GET", "api/usage"),
+            ("POST", "api/scope"),
+        ]
+        .into_iter()
+        .map(|(method, path)| ManagementRoute {
+            method: method.into(),
+            path: path.into(),
+            request_content_types: if method == "POST" {
+                vec![JSON.into()]
+            } else {
+                vec![]
+            },
+            response_content_types: vec![JSON.into()],
+        })
+        .collect(),
         resources: ["web/index.html", "web/app.js", "web/app.css"]
             .into_iter()
             .map(|path| ManagementResource {
@@ -39,7 +48,7 @@ pub(super) fn registration() -> ManagementRegistration {
         pages: vec![ManagementPage {
             id: "monitor".into(),
             title: "账号 RPM 监控".into(),
-            description: Some("查看每个上游账号最近 60 秒的请求用量和当前排队情况".into()),
+            description: Some("选择适用账号，查看最近 60 秒的请求用量和当前排队情况".into()),
             entry: "web/index.html".into(),
             icon: None,
         }],
@@ -79,27 +88,59 @@ async fn accounts(host: &HostClient) -> Result<Vec<Account>, PluginFault> {
     }
 }
 
-pub(super) async fn handle(
-    call: TypedCall<ManagementRequest>,
-    limiter: Arc<Limiter>,
-) -> Result<TypedReply<ManagementResponse>, PluginFault> {
-    let request = &call.request;
-    if request.method != "GET" || !request.query.is_empty() || !call.payload.is_empty() {
-        return Err(PluginFault::new(
-            ErrorCode::InvalidInput,
-            "监控查询不接受额外参数",
-        ));
-    }
-    let payload = match request.path.as_str() {
-        "api/accounts" => serde_json::to_vec(&accounts(&call.host).await?),
-        "api/usage" => serde_json::to_vec(&limiter.snapshot()),
-        _ => return Err(PluginFault::new(ErrorCode::Unsupported, "未知监控接口")),
-    }
-    .map_err(|_| PluginFault::new(ErrorCode::Fault, "无法生成监控数据"))?;
+type Response = Result<TypedReply<ManagementResponse>, PluginFault>;
+
+fn reply(status: u16, body: &impl Serialize) -> Response {
+    let payload = serde_json::to_vec(body)
+        .map_err(|_| PluginFault::new(ErrorCode::Fault, "无法生成监控数据"))?;
     Ok(TypedReply::new(ManagementResponse {
-        status: 200,
+        status,
         content_type: JSON.into(),
         headers: vec![],
     })
     .with_payload(payload))
+}
+
+fn error(status: u16, message: &str) -> Response {
+    reply(status, &serde_json::json!({"message":message}))
+}
+
+async fn save_scope(host: &HostClient, runtime: &Runtime, payload: &[u8]) -> Response {
+    let Ok(selection) = serde_json::from_slice::<Selection>(payload) else {
+        return error(400, "适用账号格式无效");
+    };
+    if !selection.scope.valid() {
+        return error(400, "请选择至少一个有效账号");
+    }
+    if let AccountScope::Selected { account_ids } = &selection.scope {
+        let rows = accounts(host).await?;
+        let known = rows
+            .iter()
+            .map(|account| account.id.as_str())
+            .collect::<std::collections::HashSet<_>>();
+        if !account_ids.iter().all(|id| known.contains(id.as_str())) {
+            return error(400, "所选账号已不在目录中，请刷新后重新选择");
+        }
+    }
+    match runtime.save(host, selection).await {
+        Ok(limiter) => reply(200, &limiter.snapshot()),
+        Err(fault) => match fault.code {
+            ErrorCode::Conflict => error(409, "适用账号已被其他页面修改，请重新加载后再编辑"),
+            ErrorCode::Capacity => error(400, "已超出插件存储容量，请减少所选账号"),
+            _ => error(503, "无法确认保存结果，请刷新后核对适用账号"),
+        },
+    }
+}
+
+pub(super) async fn handle(call: TypedCall<ManagementRequest>, runtime: Arc<Runtime>) -> Response {
+    let request = &call.request;
+    if !request.query.is_empty() || (request.method == "GET" && !call.payload.is_empty()) {
+        return error(400, "监控查询不接受额外参数");
+    }
+    match (request.method.as_str(), request.path.as_str()) {
+        ("GET", "api/accounts") => reply(200, &accounts(&call.host).await?),
+        ("GET", "api/usage") => reply(200, &runtime.limiter(&call.host).await?.snapshot()),
+        ("POST", "api/scope") => save_scope(&call.host, &runtime, &call.payload).await,
+        _ => error(404, "未知监控接口"),
+    }
 }

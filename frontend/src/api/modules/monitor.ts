@@ -14,6 +14,7 @@ export interface Usage {
 }
 
 export interface Snapshot {
+  selection: Selection
   limits: { rpm: number, maxWaiting: number, queueTimeoutSeconds: number }
   accounts: Record<string, Usage>
   totals: {
@@ -23,6 +24,7 @@ export interface Snapshot {
     timedOut: number
     queueFull: number
     cancelled: number
+    released: number
     waitMs: number
   }
 }
@@ -33,4 +35,15 @@ export function fetchAccounts() {
 
 export function fetchUsage() {
   return request<Snapshot>('api/usage')
+}
+
+export type Scope = { mode: 'all' } | { mode: 'selected', accountIds: string[] }
+
+export interface Selection {
+  version: number | null
+  scope: Scope
+}
+
+export function saveScope(selection: Selection) {
+  return request<Snapshot>('api/scope', selection)
 }

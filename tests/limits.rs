@@ -169,3 +169,111 @@ fn invalid_configuration_cannot_disable_the_limit() {
         assert!(!serde_json::from_value::<Limits>(options).is_ok_and(|l| l.valid()));
     }
 }
+
+fn selected(ids: &[&str], version: u64) -> account_rpm::Selection {
+    serde_json::from_value(json!({
+        "version":version,"scope":{"mode":"selected","accountIds":ids}
+    }))
+    .unwrap()
+}
+
+#[tokio::test(start_paused = true)]
+async fn selecting_accounts_never_limits_or_charges_other_accounts() {
+    let limiter = configured(json!({"rpm":1,"maxWaiting":0}));
+    limiter.apply_selection(selected(&["acct_a", "acct_b"], 1));
+    for id in ["acct_a", "acct_b"] {
+        limiter.admit(id).await.unwrap();
+        assert_eq!(limiter.admit(id).await, Err(Rejection::QueueFull));
+    }
+    for _ in 0..10 {
+        limiter.admit("acct_new").await.unwrap();
+    }
+    let before = limiter.snapshot();
+    assert_eq!((before.accounts.len(), before.totals.admitted), (2, 2));
+    assert!(!before.accounts.contains_key("acct_new"));
+    limiter.apply_selection(account_rpm::Selection::default());
+    limiter.admit("acct_new").await.unwrap();
+    assert_eq!(limiter.admit("acct_new").await, Err(Rejection::QueueFull));
+}
+
+#[tokio::test(start_paused = true)]
+async fn removing_account_releases_every_waiter_without_resetting_the_window() {
+    let limiter = configured(json!({"rpm":1,"maxWaiting":3,"queueTimeoutSeconds":90}));
+    for id in ["acct_a", "acct_b"] {
+        limiter.admit(id).await.unwrap();
+    }
+    let a1 = submit(&limiter, "acct_a").await;
+    let a2 = submit(&limiter, "acct_a").await;
+    let b1 = submit(&limiter, "acct_b").await;
+    let b2 = submit(&limiter, "acct_b").await;
+    let start = Instant::now();
+    limiter.apply_selection(selected(&["acct_b"], 1));
+    let active = limiter.snapshot();
+    assert_eq!(active.accounts["acct_b"].waiting, 2);
+    assert!(!active.accounts.contains_key("acct_a"));
+    assert_eq!(active.totals.released, 2);
+    limiter.admit("acct_a").await.unwrap();
+    // 旧队位还未重新被调度时已再次勾选该账号
+    limiter.apply_selection(selected(&["acct_a", "acct_b"], 2));
+    a1.await.unwrap().unwrap();
+    a2.await.unwrap().unwrap();
+    assert_eq!(start.elapsed(), Duration::ZERO);
+    assert!(!b1.is_finished() && !b2.is_finished());
+    let snapshot = limiter.snapshot();
+    assert_eq!(snapshot.totals.admitted, 2);
+    assert_eq!(snapshot.totals.cancelled, 0);
+    assert_eq!(snapshot.accounts["acct_a"].used, 1);
+    let later = submit(&limiter, "acct_a").await;
+    assert!(!later.is_finished());
+    advance(Duration::from_secs(60)).await;
+    b1.await.unwrap().unwrap();
+    later.await.unwrap().unwrap();
+    assert!(!b2.is_finished());
+    assert_eq!(b2.await.unwrap(), Err(Rejection::Timeout));
+}
+
+#[tokio::test(start_paused = true)]
+async fn released_slots_immediately_restore_global_capacity_and_exclude_cancelled_calls() {
+    let limiter = configured(json!({"rpm":1,"maxWaiting":128}));
+    limiter.admit("acct_a").await.unwrap();
+    limiter.admit("acct_b").await.unwrap();
+    let mut jobs = Vec::new();
+    for _ in 0..128 {
+        jobs.push(submit(&limiter, "acct_a").await);
+    }
+    let cancelled = jobs.pop().unwrap();
+    cancelled.abort();
+    assert!(cancelled.await.unwrap_err().is_cancelled());
+    limiter.apply_selection(selected(&["acct_b"], 1));
+    let b = submit(&limiter, "acct_b").await;
+    for job in jobs {
+        job.await.unwrap().unwrap();
+    }
+    let state = limiter.snapshot();
+    assert_eq!(
+        (
+            state.totals.released,
+            state.totals.cancelled,
+            state.accounts["acct_b"].waiting
+        ),
+        (127, 1, 1)
+    );
+    assert_eq!(b.await.unwrap(), Err(Rejection::Timeout));
+}
+
+#[test]
+fn malformed_selections_cannot_expand_to_all_accounts() {
+    for input in [
+        json!({}),
+        json!({"mode":"unknown"}),
+        json!({"mode":"all","accountIds":[]}),
+        json!({"mode":"selected"}),
+        json!({"mode":"selected","accountIds":[]}),
+        json!({"mode":"selected","accountIds":["key_1"]}),
+    ] {
+        assert!(
+            !serde_json::from_value::<account_rpm::AccountScope>(input)
+                .is_ok_and(|scope| scope.valid())
+        );
+    }
+}

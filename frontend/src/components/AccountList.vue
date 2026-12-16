@@ -8,6 +8,7 @@ import { computed, shallowRef, watch } from 'vue'
 
 const props = defineProps<{ rows: Row[], limits: Snapshot['limits'], loading: boolean }>()
 const labels = {
+  excluded: { label: '未限流', type: 'info' },
   disabled: { label: '已停用', type: 'info' },
   waiting: { label: '排队中', type: 'warning' },
   full: { label: '已满额', type: 'danger' },
@@ -17,6 +18,7 @@ const labels = {
 const statuses = [
   { label: '全部状态', value: 'all' },
   { label: '已满额', value: 'full' },
+  { label: '未限流', value: 'excluded' },
   { label: '排队中', value: 'waiting' },
   { label: '使用中', value: 'active' },
   { label: '空闲', value: 'idle' },
@@ -147,19 +149,21 @@ function tone(value: number) {
             </div>
           </template>
           <template #rpm="{ row }">
-            <span class="font-mono tabular-nums">{{ row.used }} / {{ limits.rpm }}</span>
+            <span v-if="row.limited" class="font-mono tabular-nums">{{ row.used }} / {{ limits.rpm }}</span>
+            <span v-else>—</span>
           </template>
           <template #percent="{ row }">
-            <div class="flex items-center gap-3">
+            <div v-if="row.limited" class="flex items-center gap-3">
               <ZProgress :aria-label="`${row.name} 使用率`" :percentage="row.percent" :status="tone(row.percent)" :show-text="false" :stroke-width="7" class="min-w-0 flex-1" />
               <span class="w-11 text-right font-mono tabular-nums">{{ rate(row.percent) }}</span>
             </div>
+            <span v-else>—</span>
           </template>
           <template #left="{ row }">
-            {{ limits.rpm - row.used }}
+            {{ row.limited ? limits.rpm - row.used : '—' }}
           </template>
           <template #queue="{ row }">
-            {{ row.waiting }}
+            {{ row.limited ? row.waiting : '—' }}
           </template>
           <template #release="{ row }">
             {{ release(row.nextReleaseMs) }}
@@ -184,16 +188,18 @@ function tone(value: number) {
               {{ labels[item.status].label }}
             </ZTag>
           </div>
-          <div class="flex justify-between font-mono tabular-nums">
-            <span>{{ item.used }} / {{ limits.rpm }} RPM</span>
-            <span>{{ rate(item.percent) }}</span>
-          </div>
-          <ZProgress :aria-label="`${item.name} 使用率`" :percentage="item.percent" :status="tone(item.percent)" :show-text="false" :stroke-width="7" />
-          <div class="flex flex-wrap justify-between gap-2 text-z-xs text-z-text-secondary">
-            <span>剩余 {{ limits.rpm - item.used }} 次</span>
-            <span>排队 {{ item.waiting }}</span>
-            <span>下次释放 {{ release(item.nextReleaseMs) }}</span>
-          </div>
+          <template v-if="item.limited">
+            <div class="flex justify-between font-mono tabular-nums">
+              <span>{{ item.used }} / {{ limits.rpm }} RPM</span>
+              <span>{{ rate(item.percent) }}</span>
+            </div>
+            <ZProgress :aria-label="`${item.name} 使用率`" :percentage="item.percent" :status="tone(item.percent)" :show-text="false" :stroke-width="7" />
+            <div class="flex flex-wrap justify-between gap-2 text-z-xs text-z-text-secondary">
+              <span>剩余 {{ limits.rpm - item.used }} 次</span>
+              <span>排队 {{ item.waiting }}</span>
+              <span>下次释放 {{ release(item.nextReleaseMs) }}</span>
+            </div>
+          </template>
         </article>
       </div>
       <ZPagination v-if="filtered.length > 10" v-model:page-size="size" :current-page="page" :page-sizes="[10, 20, 50, 100]" :total="filtered.length" @current-change="page = $event" />

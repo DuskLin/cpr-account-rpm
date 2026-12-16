@@ -1,14 +1,16 @@
 //! 只在 CPR 完成选号后限速，管理页面读取同一个进程的窗口
 
 mod management;
+mod scope;
 
 use std::sync::Arc;
 
-use account_rpm::{Limiter, Limits, Rejection};
+use account_rpm::{Limits, Rejection};
 use gateway_plugin_sdk::{
     CallBudgets, ErrorCode, Manifest, PluginFault, ResolvedCallBudgets, Stage,
     client::{PluginBuilder, PluginSession, RequestCall, SessionConfig, SessionError},
 };
+use scope::Runtime;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -34,18 +36,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Stage::Attempt,
         (base + limits.timeout()).as_millis() as u64,
     )]))?;
-    let limiter = Arc::new(Limiter::new(limits));
-    let monitor = Arc::clone(&limiter);
+    let runtime = Arc::new(Runtime::new(limits));
+    let monitor = Arc::clone(&runtime);
     let plugin = PluginBuilder::from_manifest(manifest)?
         .management(management::registration(), move |call| {
             management::handle(call, Arc::clone(&monitor))
         })?
         .middleware(move |call: RequestCall| {
-            let limiter = Arc::clone(&limiter);
+            let runtime = Arc::clone(&runtime);
             async move {
                 let account = call.request.head.account_id.as_deref().ok_or_else(|| {
                     PluginFault::new(ErrorCode::Rejected, "Missing upstream account ID.")
                 })?;
+                let limiter = runtime.limiter(&call.host).await?;
                 limiter.admit(account).await.map_err(|reason| {
                     PluginFault::new(
                         ErrorCode::Rejected,

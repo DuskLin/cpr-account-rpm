@@ -12,8 +12,10 @@ const metrics = computed(() => {
   const waiting = rows.reduce((sum, item) => sum + item.waiting, 0)
   return [
     {
-      label: '账号总数',
-      value: props.catalogReady ? rows.length : '—',
+      label: '适用账号 / 总数',
+      value: props.catalogReady
+        ? `${rows.filter(row => row.limited).length} / ${rows.length}`
+        : '—',
       icon: Users,
       color: 'bg-z-blue-container text-z-blue-on-container',
     },
@@ -49,6 +51,7 @@ const stats = computed(() => {
     ['等待超时', data.timedOut],
     ['队满拒绝', data.queueFull],
     ['取消等待', data.cancelled],
+    ['移出范围放行', data.released],
     [
       '排队后放行平均等待',
       avg === null
