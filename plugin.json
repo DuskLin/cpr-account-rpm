@@ -1,0 +1,57 @@
+{
+  "manifestVersion": 2,
+  "publisher": "local",
+  "name": "account-rpm",
+  "displayName": "账号 RPM 限流",
+  "description": "对 CPR 选定的上游账号独立限速，满额时按到达顺序等待，实时查看用量和队列",
+  "version": "0.2.1",
+  "license": "Apache-2.0",
+  "engines": { "codex-proxy-rs": ">=3.65.0, <=3.66.0-rc.3" },
+  "main": "bin/account-rpm",
+  "runtime": "trustedProcess",
+  "contributes": {
+    "middleware": {
+      "version": 6,
+      "stages": ["attempt"],
+      "omitBodyAt": ["attempt"],
+      "inputFormats": ["openai", "chat_completions", "anthropic", "genai"],
+      "outputFormats": ["openai", "chat_completions", "anthropic", "genai"]
+    },
+    "management": { "version": 2 }
+  },
+  "resources": {
+    "web/index.html": "text/html",
+    "web/app.js": "text/javascript",
+    "web/app.css": "text/css"
+  },
+  "configurationSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["rpm"],
+    "properties": {
+      "rpm": {
+        "type": "integer",
+        "title": "每个账号的 RPM 上限",
+        "description": "每个账号独立计数，所有 Key 和模型共用该账号最近 60 秒的额度",
+        "minimum": 1,
+        "maximum": 4294967295
+      },
+      "maxWaiting": {
+        "type": "integer",
+        "title": "每个账号最多排队数",
+        "description": "队满时拒绝新请求，0 表示不排队。整个插件最多同时排队 128 个请求",
+        "minimum": 0,
+        "maximum": 128,
+        "default": 10
+      },
+      "queueTimeoutSeconds": {
+        "type": "integer",
+        "title": "最长等待时间（秒）",
+        "description": "等待期间占用所选账号的并发名额，超时后取消本次尝试",
+        "minimum": 1,
+        "maximum": 120,
+        "default": 15
+      }
+    }
+  }
+}

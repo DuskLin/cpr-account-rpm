@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+target="${1:-$(rustc -vV | awk '/^host: / {print $2}')}"
+cli="${PLUGIN_CLI:-cpr-plugin}"
+case "$target" in
+  x86_64-unknown-linux-gnu|aarch64-unknown-linux-gnu|aarch64-apple-darwin) ;;
+  *) echo "不支持的目标平台 $target" >&2; exit 1 ;;
+esac
+command -v "$cli" >/dev/null || { echo '请安装 cpr-plugin 或指定 PLUGIN_CLI' >&2; exit 1; }
+(cd frontend && pnpm build)
+cargo build --locked --release --target "$target"
+"$cli" package --manifest plugin.json --binary "${CARGO_TARGET_DIR:-target}/$target/release/account-rpm" \
+  --target "$target" --resource-map web=frontend/dist --output-dir dist

@@ -1,0 +1,7 @@
+CPR Account RPM
+
+Frontend build configuration, styles and the packaging script are adapted
+from CPR Plan Router (Copyright 2026 DuskLin and contributors) and Codex
+Proxy Plugins, distributed under the Apache License, Version 2.0.
+https://github.com/DuskLin/cpr-plan-router/tree/v0.2.2
+https://github.com/zyycn/codex-proxy-plugins/tree/b02d267a19fd39bd004f408a685c4db51b555c99

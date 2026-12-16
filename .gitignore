@@ -1,0 +1,6 @@
+/target/
+/dist/
+/frontend/dist/
+/frontend/node_modules/
+*.tsbuildinfo
+.DS_Store
