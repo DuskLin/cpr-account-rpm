@@ -1,16 +1,8 @@
-# v0.3.0
+# v0.3.1
 
-在「插件 → 账号 RPM 监控 → 适用账号」中选择「指定账号」，按名称、账号 ID 或平台搜索并多选，点「保存范围」生效。默认「全部账号」包含以后新增的账号
+支持 CPR 3.66.0 正式版，继续支持 3.65.0。安装包适用于 Linux x86_64（glibc）
 
-- 每个已选账号独立使用同一个 RPM 上限，未选账号跳过插件限流。CPR 继续负责选号和会话亲和
-- **移除账号并保存成功后，立即放行该账号在插件内排队的全部请求，不扣 RPM**。保存前可查看预计放行数。其他账号按原顺序等待
-- 监控页显示适用账号数、未限流状态和移出范围放行次数。适用范围重启后保留，同时编辑时会提示加载最新范围
+- 从 v0.3.0 切换到新版会保留已选账号、RPM 上限和排队设置。插件进程重启后，最近 60 秒的计数和累计统计从零开始
+- 仍使用 CPR 3.66.0-rc.1 至 rc.3 时，请保留 [v0.3.0](https://github.com/DuskLin/cpr-account-rpm/releases/tag/v0.3.0)
 
-## 安装与升级
-
-- 在 CPR「插件 → 插件管理 → 安装插件 → GitHub」填写 `DuskLin/cpr-account-rpm`，标签留空获取稳定版。也可以下载下方 Linux x86_64 GNU 安装包与 SHA-256 校验文件
-- 支持 CPR `>=3.65.0, <=3.66.0-rc.3`。首次安装请设置每个账号的 RPM 上限并保存启用
-- 从 v0.2.1 切换版本时保留插件 ID `local.account-rpm`、RPM、排队参数、绑定和启用状态，初始范围为全部账号
-- 插件排队期间占用 CPR 已分配的并发名额。用量按进程统计，重启后清零
-
-[使用说明和监控截图](https://github.com/DuskLin/cpr-account-rpm/blob/v0.3.0/README.md)
+[安装和使用说明](https://github.com/DuskLin/cpr-account-rpm/blob/v0.3.1/README.md#安装与启用) · [完整变更](https://github.com/DuskLin/cpr-account-rpm/compare/v0.3.0...v0.3.1)

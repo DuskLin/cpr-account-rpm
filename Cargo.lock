@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "account-rpm"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "gateway-plugin-sdk",
  "serde",
@@ -27,7 +27,7 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 [[package]]
 name = "gateway-plugin-sdk"
 version = "0.1.0"
-source = "git+https://github.com/zyycn/codex-proxy-rs.git?rev=15a7b256e1865a7b372b3200c061b33f0bab0bf6#15a7b256e1865a7b372b3200c061b33f0bab0bf6"
+source = "git+https://github.com/zyycn/codex-proxy-rs.git?rev=6481662f93f88dc9afe699d9507b7df8c063b11c#6481662f93f88dc9afe699d9507b7df8c063b11c"
 dependencies = [
  "base64",
  "semver",
