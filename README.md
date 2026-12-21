@@ -4,14 +4,14 @@ CPR 完成选号后，插件为全部或指定的上游账号分别执行相同�
 
 ## 安装与启用
 
-适用于运行 CPR 正式版 `>=3.65.0, <=3.66.0` 的 Linux x86_64 GNU 网关。仍使用 CPR 3.66.0-rc.1 至 rc.3 时，请保留 [v0.3.0](https://github.com/DuskLin/cpr-account-rpm/releases/tag/v0.3.0)
+适用于运行 CPR 正式版 `>=3.65.0, <=3.67.0` 的 Linux x86_64 GNU 网关。仍使用 CPR 3.66.0-rc.1 至 rc.3 时，请保留 [v0.3.0](https://github.com/DuskLin/cpr-account-rpm/releases/tag/v0.3.0)
 
-1. 在 CPR 管理端打开「插件 → 插件管理 → 安装插件 → GitHub」，填写 `DuskLin/cpr-account-rpm`。标签留空获取最新稳定版，下载认证选「无需认证」。也可以从 [GitHub Releases](https://github.com/DuskLin/cpr-account-rpm/releases/latest) 下载 `local.account-rpm-0.3.1-x86_64-unknown-linux-gnu.tar.gz`，通过「上传包」安装
+1. 在 CPR 管理端打开「插件 → 插件管理 → 安装插件 → GitHub」，填写 `DuskLin/cpr-account-rpm`。标签留空获取最新稳定版，下载认证选「无需认证」。也可以从 [GitHub Releases](https://github.com/DuskLin/cpr-account-rpm/releases/latest) 下载 `local.account-rpm-0.3.2-x86_64-unknown-linux-gnu.tar.gz`，通过「上传包」安装
 2. 核对平台、版本和 SHA-256，信任来源后确认安装。插件以网关的系统身份运行，宿主不提供进程沙箱
 3. 在「账号 RPM 限流 → 设置 → 插件参数」填写每个账号的 RPM 上限，点「保存并启用」。首次安装缺少必填上限时保持停用
 4. 从左侧「插件 → 账号 RPM 监控」选择适用账号、查看使用情况。需要暂停限流时可在插件管理中停用插件
 
-已安装旧版时，在插件详情中安装并切换到 v0.3.1。插件 ID 仍为 `local.account-rpm`。从 v0.3.0 升级会保留适用账号、RPM、排队参数、绑定范围和启用状态。从 v0.2.1 升级时，适用范围默认为全部账号
+已安装旧版时，在插件详情中安装并切换到 v0.3.2。插件 ID 仍为 `local.account-rpm`。从 v0.3.0 或 v0.3.1 升级会保留适用账号、RPM、排队参数、绑定范围和启用状态。从 v0.2.1 升级时，适用范围默认为全部账号
 
 插件使用清单 v2、RPC v7、middleware v6 的 attempt 阶段及 management v2。默认绑定覆盖全部适用请求，故障策略为拒绝。若在高级设置里缩小范围，未命中的请求不受限制，也不参与统计
 
@@ -61,10 +61,10 @@ CPR 完成选号后，插件为全部或指定的上游账号分别执行相同�
 
 ## 源码构建
 
-使用 Rust 1.99.1、Node.js 24 及项目指定的 pnpm 12.6.0。SDK 和打包 CLI 均固定到 CPR 3.66.0 的发布提交。在 Linux x86_64 GNU 上从本项目根目录执行
+使用 Rust 1.99.1、Node.js 24 及项目指定的 pnpm 12.6.0。SDK 和打包 CLI 均固定到 CPR 3.67.0 的发布提交。在 Linux x86_64 GNU 上从本项目根目录执行
 
 ```bash
-cargo install --locked --git https://github.com/zyycn/codex-proxy-rs.git --rev 6481662f93f88dc9afe699d9507b7df8c063b11c codex-proxy-plugin-cli
+cargo install --locked --git https://github.com/zyycn/codex-proxy-rs.git --rev 886aff35b546ec9e4a405ce9611882ebeb0b2c40 codex-proxy-plugin-cli
 (cd frontend && pnpm install --frozen-lockfile && pnpm lint)
 cargo fmt --check
 cargo clippy --all-targets --all-features --locked -- -D warnings
