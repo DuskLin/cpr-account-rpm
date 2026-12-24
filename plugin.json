@@ -4,9 +4,9 @@
   "name": "account-rpm",
   "displayName": "账号 RPM 限流",
   "description": "对全部或指定的上游账号独立限速，满额时按到达顺序等待，实时查看用量和队列",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "license": "Apache-2.0",
-  "engines": { "codex-proxy-rs": ">=3.65.0, <=3.67.0" },
+  "engines": { "codex-proxy-rs": ">=3.65.0, <=3.68.1" },
   "main": "bin/account-rpm",
   "runtime": "trustedProcess",
   "contributes": {
